@@ -16,9 +16,11 @@ Limitations:
 import ast
 
 from security_engine.models.detection import (
+    CWEInfo,
     DetectionEvidence,
     DetectionMetadata,
     DetectionResult,
+    OWASPInfo,
     SourceLocation,
 )
 
@@ -178,6 +180,16 @@ def detect_improper_authentication(
                     analyzer="vulnguardian-python-ast",
                     analyzer_version=ANALYZER_VERSION,
                     rule_id=RULE_ID,
+                ),
+                cwe=CWEInfo(
+                    identifier="CWE-306",
+                    name="Missing Authentication for Critical Function",
+                    description="The product does not perform any authentication for functionality that requires a provable user identity or consumes a significant amount of resources.",
+                ),
+                owasp=OWASPInfo(
+                    identifier="A07:2021",
+                    name="Identification and Authentication Failures",
+                    description="Confirmation of the user's identity, authentication, and session management is critical to protect against authentication-related attacks. This category includes weaknesses related to credential stuffing, weak passwords, and session fixation.",
                 ),
             )
         )

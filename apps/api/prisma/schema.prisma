@@ -394,6 +394,7 @@ model Vulnerability {
   name            String
   slug            String                @unique
   description     String?
+  severity        String                @default("MEDIUM")
 
   // Detector results
   detections      DetectionResult[]

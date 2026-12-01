@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { SourceCodeModule } from './source-code/source-code.module.js';
 import { ScansModule } from './scans/scans.module.js';
+import { AiFeedbackModule } from './ai-feedback/ai-feedback.module.js';
 
 @Module({
   imports: [
@@ -20,7 +21,8 @@ import { ScansModule } from './scans/scans.module.js';
     AuthModule,
     ProjectsModule,
     SourceCodeModule,
-    ScansModule
+    ScansModule,
+    AiFeedbackModule
   ],
   controllers: [AppController],
   providers: [AppService],

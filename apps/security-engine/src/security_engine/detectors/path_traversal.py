@@ -2,9 +2,11 @@
 import ast
 
 from security_engine.models.detection import (
+    CWEInfo,
     DetectionEvidence,
     DetectionMetadata,
     DetectionResult,
+    OWASPInfo,
     SourceLocation,
 )
 
@@ -302,6 +304,16 @@ class _PathTraversalVisitor(ast.NodeVisitor):
                     analyzer="vulnguardian-python-ast",
                     analyzer_version=ANALYZER_VERSION,
                     rule_id=RULE_ID,
+                ),
+                cwe=CWEInfo(
+                    identifier="CWE-22",
+                    name="Improper Limitation of a Pathname to a Restricted Directory",
+                    description="The product uses external input to construct a pathname that is intended to identify a file or directory that is located underneath a restricted parent directory, but the product does not properly neutralize special elements within the pathname that can cause the pathname to resolve to a location that is outside of the restricted directory.",
+                ),
+                owasp=OWASPInfo(
+                    identifier="A01:2021",
+                    name="Broken Access Control",
+                    description="Access control enforces policy such that users cannot act outside of their intended permissions. Failures typically lead to unauthorized information disclosure, modification, or destruction of all data.",
                 ),
             )
         )

@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   GatewayTimeoutException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -14,6 +15,8 @@ import {
 } from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import { FindingCorrelationService, CorrelatedDetectionGroup } from './finding-correlation.service.js';
+import { AiFeedbackService } from '../ai-feedback/ai-feedback.service.js';
 
 type JsonValue =
   | string
@@ -53,14 +56,23 @@ interface EngineResponse {
   detections: EngineDetection[];
 }
 
+interface VulnerabilitySeverity {
+  id: string;
+  slug: string;
+  severity: string;
+}
+
 @Injectable()
 export class ScansService {
+  private readonly logger = new Logger(ScansService.name);
   private readonly maxSnapshotSize = 10 * 1024 * 1024;
   private readonly engineTimeoutMs = 30_000;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly findingCorrelation: FindingCorrelationService,
+    private readonly aiFeedback: AiFeedbackService,
   ) {}
 
   async scanSnapshot(
@@ -322,6 +334,8 @@ export class ScansService {
               select: {
                 id: true,
                 slug: true,
+                name: true,
+                severity: true,
               },
             })
           : [];
@@ -329,7 +343,7 @@ export class ScansService {
       const vulnerabilityBySlug = new Map(
         vulnerabilities.map((vulnerability) => [
           vulnerability.slug,
-          vulnerability.id,
+          { id: vulnerability.id, severity: vulnerability.severity },
         ]),
       );
 
@@ -343,11 +357,10 @@ export class ScansService {
         );
       }
 
+      // Build detection rows for database
       const detectionRows: Prisma.DetectionResultCreateManyInput[] =
         result.detections.map((detection) => {
-          const sourceFile = fileByPath.get(
-            detection.file_path,
-          );
+          const sourceFile = fileByPath.get(detection.file_path);
 
           // These checks are guaranteed by validation above.
           if (!sourceFile) {
@@ -356,11 +369,9 @@ export class ScansService {
             );
           }
 
-          const vulnerabilityId = vulnerabilityBySlug.get(
-            detection.vulnerability_slug,
-          );
+          const vulnerabilityInfo = vulnerabilityBySlug.get(detection.vulnerability_slug);
 
-          if (!vulnerabilityId) {
+          if (!vulnerabilityInfo) {
             throw new BadGatewayException(
               `Vulnerability catalog entry not found: ${detection.vulnerability_slug}`,
             );
@@ -398,7 +409,7 @@ export class ScansService {
             scanId,
             detectorType:
               detection.detector_type as DetectorType,
-            vulnerabilityId,
+            vulnerabilityId: vulnerabilityInfo.id,
             sourceFileId: sourceFile.id,
             startLine: detection.location.start_line,
             startColumn: detection.location.start_column,
@@ -414,13 +425,47 @@ export class ScansService {
           };
         });
 
+      // Prepare correlation detections
+      const correlationDetections = result.detections.map((detection) => {
+        const sourceFile = fileByPath.get(detection.file_path)!;
+        const vulnerabilityInfo = vulnerabilityBySlug.get(detection.vulnerability_slug)!;
+
+        return {
+          id: randomUUID(),
+          sourceFileId: sourceFile.id,
+          vulnerabilityId: vulnerabilityInfo.id,
+          detectorType: detection.detector_type,
+          startLine: detection.location.start_line,
+          endLine: detection.location.end_line,
+          confidence: detection.confidence,
+        };
+      });
+
+      // Correlate detections
+      const correlatedGroups = this.findingCorrelation.correlate(correlationDetections);
+
+      // Build severity map for findings
+      const severityMap = new Map<string, string>();
+      for (const vulnerability of vulnerabilities) {
+        severityMap.set(vulnerability.id, vulnerability.severity);
+      }
+
+      // Persist everything in a transaction
+      let createdFindingIds: string[] = [];
       await this.prisma.$transaction(async (tx) => {
+        // Create detection results
         if (detectionRows.length > 0) {
           await tx.detectionResult.createMany({
             data: detectionRows,
           });
         }
 
+        // Create findings from correlated groups
+        if (correlatedGroups.length > 0) {
+          createdFindingIds = await this.createFindingsFromGroups(tx, scanId, correlatedGroups, severityMap);
+        }
+
+        // Update scan status
         await tx.scan.update({
           where: { id: scanId },
           data: {
@@ -431,11 +476,55 @@ export class ScansService {
         });
       });
 
+      // Trigger AI feedback generation asynchronously (fire-and-forget)
+      // This doesn't block the scan completion response
+      if (createdFindingIds.length > 0) {
+        this.triggerAiFeedbackGeneration(scanId, createdFindingIds).catch((error) => {
+          this.logger.error(`Failed to trigger AI feedback for scan ${scanId}: ${error}`);
+        });
+      }
+
+      // Build vulnerability and file maps for detailed response
+      const vulnerabilityById = new Map(
+        vulnerabilities.map((v) => [v.id, v]),
+      );
+
+      const fileById = new Map(
+        snapshot.files.map((f) => [f.id, f]),
+      );
+
       return {
         scan_id: scanId,
         status: 'COMPLETED',
         files_analyzed: files.length,
         detections: result.detections,
+        findings: correlatedGroups.map((group) => {
+          const vulnerability = vulnerabilityById.get(group.vulnerabilityId);
+          const sourceFile = fileById.get(group.sourceFileId);
+
+          return {
+            id: group.detections[0]?.id || randomUUID(),
+            vulnerabilityId: group.vulnerabilityId,
+            vulnerabilitySlug: vulnerability?.slug,
+            vulnerabilityName: vulnerability?.name,
+            severity: vulnerability?.severity,
+            sourceFileId: group.sourceFileId,
+            filePath: sourceFile?.path,
+            fileLanguage: sourceFile?.language,
+            startLine: group.startLine,
+            endLine: group.endLine,
+            confidence: group.confidence,
+            detectorTypes: group.detectorTypes,
+            detectionCount: group.detections.length,
+            detections: group.detections.map((d) => ({
+              id: d.id,
+              detectorType: d.detectorType,
+              confidence: d.confidence,
+              startLine: d.startLine,
+              endLine: d.endLine,
+            })),
+          };
+        }),
       };
     } catch (error: unknown) {
       try {
@@ -452,6 +541,77 @@ export class ScansService {
 
       throw error;
     }
+  }
+
+  /**
+   * Create Finding records from correlated detection groups.
+   * Returns the IDs of created findings for AI feedback generation.
+   */
+  private async createFindingsFromGroups(
+    tx: any,
+    scanId: string,
+    groups: CorrelatedDetectionGroup[],
+    severityMap: Map<string, string>,
+  ): Promise<string[]> {
+    const findingsData = groups.map((group) => {
+      const severity = severityMap.get(group.vulnerabilityId) || 'MEDIUM';
+      const evidence = this.buildFindingEvidence(group);
+
+      return {
+        scanId,
+        vulnerabilityId: group.vulnerabilityId,
+        sourceFileId: group.sourceFileId,
+        severity,
+        confidence: group.confidence,
+        startLine: group.startLine,
+        endLine: group.endLine,
+        startColumn: null,
+        endColumn: null,
+        evidence: evidence as any,
+      };
+    });
+
+    const createdFindingIds: string[] = [];
+
+    if (findingsData.length > 0) {
+      // Use create instead of createMany to get the IDs back
+      for (const findingData of findingsData) {
+        const created = await tx.finding.create({
+          data: findingData,
+          select: { id: true },
+        });
+        createdFindingIds.push(created.id);
+      }
+    }
+
+    return createdFindingIds;
+  }
+
+  /**
+   * Build evidence object for a Finding from correlated detections.
+   */
+  private buildFindingEvidence(group: CorrelatedDetectionGroup): object {
+    const detectionDetails = group.detections.map((d) => ({
+      detectorType: d.detectorType,
+      confidence: d.confidence,
+      startLine: d.startLine,
+      endLine: d.endLine,
+    }));
+
+    const detectorTypes = [...new Set(group.detectorTypes)];
+    const hasMultipleDetectors = detectorTypes.length > 1;
+
+    return {
+      correlated: true,
+      detectorTypes,
+      detectionCount: group.detections.length,
+      hasMultipleDetectors,
+      detections: detectionDetails,
+      range: {
+        startLine: group.startLine,
+        endLine: group.endLine,
+      },
+    };
   }
 
   private isNullableColumn(
@@ -571,6 +731,28 @@ export class ScansService {
                 name: true,
                 slug: true,
                 description: true,
+                cweMappings: {
+                  select: {
+                    cwe: {
+                      select: {
+                        identifier: true,
+                        name: true,
+                        description: true,
+                      },
+                    },
+                  },
+                },
+                owaspMappings: {
+                  select: {
+                    owaspCategory: {
+                      select: {
+                        identifier: true,
+                        name: true,
+                        description: true,
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -595,6 +777,39 @@ export class ScansService {
                 name: true,
                 slug: true,
                 description: true,
+                cweMappings: {
+                  select: {
+                    cwe: {
+                      select: {
+                        identifier: true,
+                        name: true,
+                        description: true,
+                      },
+                    },
+                  },
+                },
+                owaspMappings: {
+                  select: {
+                    owaspCategory: {
+                      select: {
+                        identifier: true,
+                        name: true,
+                        description: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            evidence: true,
+            aiFeedback: {
+              select: {
+                explanation: true,
+                impact: true,
+                remediation: true,
+                learningFeedback: true,
+                model: true,
+                promptVersion: true,
               },
             },
           },
@@ -607,5 +822,53 @@ export class ScansService {
     }
 
     return scan;
+  }
+
+  /**
+   * Trigger AI feedback generation for findings created in a scan.
+   * Runs asynchronously to not block scan completion.
+   * @param scanId - The scan ID
+   * @param findingIds - Optional array of finding IDs. If not provided, will query for findings.
+   */
+  private async triggerAiFeedbackGeneration(
+    scanId: string,
+    findingIds?: string[],
+  ): Promise<void> {
+    try {
+      let targetFindingIds = findingIds;
+
+      // If findingIds not provided, query for findings in this scan
+      if (!targetFindingIds) {
+        const findings = await this.prisma.finding.findMany({
+          where: { scanId },
+          select: { id: true },
+        });
+        targetFindingIds = findings.map((f) => f.id);
+      }
+
+      if (targetFindingIds.length === 0) {
+        this.logger.warn(`No findings found for scan ${scanId} to generate AI feedback`);
+        return;
+      }
+
+      this.logger.log(`Generating AI feedback for ${targetFindingIds.length} findings in scan ${scanId}`);
+
+      // Generate feedback for each finding
+      // We do this sequentially with a small delay to respect rate limits
+      for (const findingId of targetFindingIds) {
+        try {
+          await this.aiFeedback.generateFeedback(findingId);
+          // Small delay between requests to respect rate limits
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        } catch (error) {
+          this.logger.error(`Failed to generate AI feedback for finding ${findingId}: ${error}`);
+          // Continue with other findings
+        }
+      }
+
+      this.logger.log(`Completed AI feedback generation for scan ${scanId}`);
+    } catch (error) {
+      this.logger.error(`Error in triggerAiFeedbackGeneration for scan ${scanId}: ${error}`);
+    }
   }
 }

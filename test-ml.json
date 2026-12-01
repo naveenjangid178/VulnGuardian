@@ -1,0 +1,4 @@
+{
+  "code": "cursor.execute(f\"SELECT * FROM users WHERE id = {user_id}\")",
+  "language": "python"
+}

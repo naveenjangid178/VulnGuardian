@@ -114,13 +114,41 @@ function FindingCard({
           </p>
         </div>
 
-        {finding.cwe && (
-          <p className="text-[11px] text-zinc-500">
-            Weakness:{" "}
-            <span className="font-medium text-zinc-800">
-              {finding.cwe}
-            </span>
-          </p>
+        {(finding.cwe || finding.owasp || finding.confidence !== null) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+            {finding.cwe && (
+              <p>
+                Weakness:{" "}
+                <span className="font-medium text-zinc-800">
+                  {finding.cwe}
+                </span>
+                {finding.cweDescription && (
+                  <span className="ml-1.5 text-zinc-400">— {finding.cweDescription}</span>
+                )}
+              </p>
+            )}
+
+            {finding.owasp && (
+              <p>
+                OWASP:{" "}
+                <span className="font-medium text-zinc-800">
+                  {finding.owasp}
+                </span>
+                {finding.owaspDescription && (
+                  <span className="ml-1.5 text-zinc-400">— {finding.owaspDescription}</span>
+                )}
+              </p>
+            )}
+
+            {finding.confidence !== null && (
+              <p>
+                Confidence:{" "}
+                <span className="font-medium tabular-nums text-zinc-800">
+                  {Math.round(finding.confidence * 100)}%
+                </span>
+              </p>
+            )}
+          </div>
         )}
 
         {finding.evidence && (
@@ -158,6 +186,74 @@ function FindingCard({
               {finding.remediation}
             </p>
           </details>
+        )}
+
+        {finding.aiFeedback && (
+          <>
+            {finding.aiFeedback.explanation && (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded text-xs font-medium text-blue-700 transition duration-150 hover:text-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600/30 [&::-webkit-details-marker]:hidden">
+                  <Icon
+                    name="chevronRight"
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-90"
+                  />
+                  AI Explanation
+                </summary>
+
+                <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs leading-5 text-zinc-700">
+                  {finding.aiFeedback.explanation}
+                </p>
+              </details>
+            )}
+
+            {finding.aiFeedback.impact && (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded text-xs font-medium text-amber-700 transition duration-150 hover:text-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600/30 [&::-webkit-details-marker]:hidden">
+                  <Icon
+                    name="chevronRight"
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-90"
+                  />
+                  Impact Analysis
+                </summary>
+
+                <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-zinc-700">
+                  {finding.aiFeedback.impact}
+                </p>
+              </details>
+            )}
+
+            {finding.aiFeedback.remediation && (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded text-xs font-medium text-purple-700 transition duration-150 hover:text-purple-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-600/30 [&::-webkit-details-marker]:hidden">
+                  <Icon
+                    name="chevronRight"
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-90"
+                  />
+                  AI Remediation
+                </summary>
+
+                <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-purple-200 bg-purple-50 p-3 text-xs leading-5 text-zinc-700">
+                  {finding.aiFeedback.remediation}
+                </p>
+              </details>
+            )}
+
+            {finding.aiFeedback.learningFeedback && (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded text-xs font-medium text-indigo-700 transition duration-150 hover:text-indigo-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600/30 [&::-webkit-details-marker]:hidden">
+                  <Icon
+                    name="chevronRight"
+                    className="h-3.5 w-3.5 transition-transform duration-150 group-open:rotate-90"
+                  />
+                  Learning Feedback
+                </summary>
+
+                <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-xs leading-5 text-zinc-700">
+                  {finding.aiFeedback.learningFeedback}
+                </p>
+              </details>
+            )}
+          </>
         )}
       </div>
     </article>
@@ -240,13 +336,19 @@ export default function ReportPanel({
         `Severity: ${finding.severity}`,
         `Location: ${finding.file}${finding.line ? `:${finding.line}` : ""}`,
         finding.description ? `Description: ${finding.description}` : "",
-        finding.cwe ? `CWE: ${finding.cwe}` : "",
+        finding.cwe ? `CWE: ${finding.cwe}${finding.cweDescription ? ` - ${finding.cweDescription}` : ""}` : "",
+        finding.owasp ? `OWASP: ${finding.owasp}${finding.owaspDescription ? ` - ${finding.owaspDescription}` : ""}` : "",
+        finding.confidence !== null
+          ? `Confidence: ${Math.round(finding.confidence * 100)}%`
+          : "",
         finding.remediation ? `Remediation: ${finding.remediation}` : "",
+        finding.aiFeedback?.explanation ? `AI Explanation: ${finding.aiFeedback.explanation}` : "",
+        finding.aiFeedback?.impact ? `Impact: ${finding.aiFeedback.impact}` : "",
+        finding.aiFeedback?.remediation ? `AI Remediation: ${finding.aiFeedback.remediation}` : "",
+        finding.aiFeedback?.learningFeedback ? `Learning: ${finding.aiFeedback.learningFeedback}` : "",
         "",
       ]),
-    ]
-      .filter((line) => line !== undefined)
-      .join("\n");
+    ].join("\n");
 
     try {
       await navigator.clipboard.writeText(report);
@@ -328,7 +430,9 @@ export default function ReportPanel({
 
             {filesAnalyzed !== null && (
               <div className="mt-3 border-t border-zinc-100 pt-3">
-                <p className="text-[11px] text-zinc-500">Files analyzed</p>
+                <p className="text-[11px] text-zinc-500">
+                  Files with findings
+                </p>
 
                 <p className="mt-0.5 text-lg font-semibold tabular-nums text-zinc-900">
                   {filesAnalyzed}

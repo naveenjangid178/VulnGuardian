@@ -2,9 +2,11 @@
 import ast
 
 from security_engine.models.detection import (
+    CWEInfo,
     DetectionEvidence,
     DetectionMetadata,
     DetectionResult,
+    OWASPInfo,
     SourceLocation,
 )
 
@@ -90,6 +92,15 @@ def _has_dynamic_sql(
     if isinstance(node, ast.BinOp):
         if isinstance(node.op, ast.Mod):
             return _is_sql_text(_literal_text(node.left))
+
+        if isinstance(node.op, ast.Add):
+            # Check for string concatenation like "SELECT * FROM users WHERE id = " + user_id
+            return (
+                _is_sql_text(_literal_text(node.left))
+                or _is_sql_text(_literal_text(node.right))
+                or _has_dynamic_sql(node.left, assignments)
+                or _has_dynamic_sql(node.right, assignments)
+            )
 
         return (
             _has_dynamic_sql(node.left, assignments)
@@ -247,6 +258,16 @@ class _SQLInjectionVisitor(ast.NodeVisitor):
                     analyzer="vulnguardian-python-ast",
                     analyzer_version=ANALYZER_VERSION,
                     rule_id=RULE_ID,
+                ),
+                cwe=CWEInfo(
+                    identifier="CWE-89",
+                    name="Improper Neutralization of Special Elements used in an SQL Command",
+                    description="The product constructs all or part of an SQL command using externally-influenced input from an upstream component, but it does not neutralize or incorrectly neutralizes special elements that could modify the intended SQL command when it is sent to a downstream component.",
+                ),
+                owasp=OWASPInfo(
+                    identifier="A03:2021",
+                    name="Injection",
+                    description="Injection flaws, such as SQL, NoSQL, OS, and LDAP injection, occur when untrusted data is sent to an interpreter as part of a command or query.",
                 ),
             )
         )

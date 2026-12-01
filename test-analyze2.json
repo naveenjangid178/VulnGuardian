@@ -1,0 +1,10 @@
+{
+  "scan_id": "test-scan-2",
+  "files": [
+    {
+      "path": "test.py",
+      "language": "python",
+      "content": "import ast\n\ndef get_user(username, password):\n    query = \"SELECT * FROM users WHERE username = '\" + username + \"' AND password = '\" + password + \"'\"\n    cursor.execute(query)\n\ndef read_file(user_filename):\n    with open(user_filename, \"r\") as f:\n        return f.read()\n\npassword = \"supersecret123\"\napi_key = \"sk_live_abcdef1234567890\""
+    }
+  ]
+}

@@ -3,9 +3,11 @@ import ast
 import re
 
 from security_engine.models.detection import (
+    CWEInfo,
     DetectionEvidence,
     DetectionMetadata,
     DetectionResult,
+    OWASPInfo,
     SourceLocation,
 )
 
@@ -190,6 +192,16 @@ def detect_hardcoded_credentials(
                             analyzer="vulnguardian-python-ast",
                             analyzer_version="0.1.1",
                             rule_id="PY-HARDCODED-CREDENTIAL-001",
+                        ),
+                        cwe=CWEInfo(
+                            identifier="CWE-798",
+                            name="Use of Hard-coded Credentials",
+                            description="The product contains hard-coded credentials, such as a password or cryptographic key, which it uses for its own inbound authentication, outbound communication to external components, or encryption of internal data.",
+                        ),
+                        owasp=OWASPInfo(
+                            identifier="A07:2021",
+                            name="Identification and Authentication Failures",
+                            description="Confirmation of the user's identity, authentication, and session management is critical to protect against authentication-related attacks. This category includes weaknesses related to credential stuffing, weak passwords, and session fixation.",
                         ),
                     )
                 )

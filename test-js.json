@@ -1,0 +1,10 @@
+{
+  "scan_id": "test-js-1",
+  "files": [
+    {
+      "path": "test.js",
+      "language": "javascript",
+      "content": "const password = 'supersecret123';\nconst apiKey = 'sk_live_abcdef1234567890';\nconst query = 'SELECT * FROM users WHERE name = ' + userInput;\neval(userInput);\nconst fs = require('fs');\nfs.readFile(userPath, 'utf8', (err, data) => {});"
+    }
+  ]
+}

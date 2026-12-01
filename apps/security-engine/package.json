@@ -2,7 +2,7 @@
   "name": "security-engine",
   "private": true,
   "scripts": {
-    "dev": "uv run uvicorn security_engine.main:app --reload --host 0.0.0.0 --port 8001",
+    "dev": "python -m uvicorn security_engine.main:app --host 0.0.0.0 --port 8000",
     "test": "uv run pytest"
   }
 }

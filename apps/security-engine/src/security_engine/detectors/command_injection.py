@@ -4,9 +4,11 @@
 import ast
 
 from security_engine.models.detection import (
+    CWEInfo,
     DetectionEvidence,
     DetectionMetadata,
     DetectionResult,
+    OWASPInfo,
     SourceLocation,
 )
 
@@ -219,6 +221,16 @@ class CommandInjectionVisitor(ast.NodeVisitor):
                     analyzer=ANALYZER,
                     analyzer_version=ANALYZER_VERSION,
                     rule_id=RULE_ID,
+                ),
+                cwe=CWEInfo(
+                    identifier="CWE-78",
+                    name="Improper Neutralization of Special Elements used in an OS Command",
+                    description="The product constructs all or part of an OS command using externally-influenced input from an upstream component, but it does not neutralize or incorrectly neutralizes special elements that could modify the intended OS command when it is sent to a downstream component.",
+                ),
+                owasp=OWASPInfo(
+                    identifier="A03:2021",
+                    name="Injection",
+                    description="Injection flaws, such as SQL, NoSQL, OS, and LDAP injection, occur when untrusted data is sent to an interpreter as part of a command or query.",
                 ),
             )
         )

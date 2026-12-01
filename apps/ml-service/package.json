@@ -2,6 +2,6 @@
   "name": "ml-service",
   "private": true,
   "scripts": {
-    "dev": "uv run uvicorn ml_service.main:app --reload --host 0.0.0.0 --port 8000"
+    "dev": "python -m uvicorn ml_service.main:app --host 0.0.0.0 --port 8001"
   }
 }

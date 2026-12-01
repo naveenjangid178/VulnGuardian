@@ -4,9 +4,11 @@
 import ast
 
 from security_engine.models.detection import (
+    CWEInfo,
     DetectionEvidence,
     DetectionMetadata,
     DetectionResult,
+    OWASPInfo,
     SourceLocation,
 )
 
@@ -42,10 +44,16 @@ def _contains_dynamic_content(node: ast.AST) -> bool:
 def _is_html_sink(node: ast.Call) -> bool:
     """Check whether a call targets a known HTML-related sink."""
     if isinstance(node.func, ast.Name):
-        return node.func.id in HTML_SINKS
+        return (
+            node.func.id in HTML_SINKS
+            or node.func.id in HTML_RENDER_METHODS
+        )
 
     if isinstance(node.func, ast.Attribute):
-        return node.func.attr in HTML_RENDER_METHODS
+        return (
+            node.func.attr in HTML_SINKS
+            or node.func.attr in HTML_RENDER_METHODS
+        )
 
     return False
 
@@ -108,6 +116,16 @@ def detect_xss(
                     analyzer="vulnguardian-python-ast",
                     analyzer_version=ANALYZER_VERSION,
                     rule_id=RULE_ID,
+                ),
+                cwe=CWEInfo(
+                    identifier="CWE-79",
+                    name="Improper Neutralization of Input During Web Page Generation",
+                    description="The product does not neutralize or incorrectly neutralizes user-controllable input before it is placed in output that is used as a web page that is served to other users.",
+                ),
+                owasp=OWASPInfo(
+                    identifier="A07:2021",
+                    name="Identification and Authentication Failures",
+                    description="Confirmation of the user's identity, authentication, and session management is critical to protect against authentication-related attacks.",
                 ),
             )
         )

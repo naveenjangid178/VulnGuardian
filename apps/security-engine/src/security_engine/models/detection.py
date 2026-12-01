@@ -32,6 +32,18 @@ class DetectionMetadata(BaseModel):
     rule_id: str | None = None
 
 
+class CWEInfo(BaseModel):
+    identifier: str
+    name: str
+    description: str | None = None
+
+
+class OWASPInfo(BaseModel):
+    identifier: str
+    name: str
+    description: str | None = None
+
+
 class DetectionResult(BaseModel):
     detector_type: DetectorType
     vulnerability_slug: str
@@ -40,3 +52,5 @@ class DetectionResult(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     evidence: DetectionEvidence | None = None
     metadata: DetectionMetadata | None = None
+    cwe: CWEInfo | None = None
+    owasp: OWASPInfo | None = None
