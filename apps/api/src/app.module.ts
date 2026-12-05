@@ -10,6 +10,7 @@ import { ProjectsModule } from './projects/projects.module.js';
 import { SourceCodeModule } from './source-code/source-code.module.js';
 import { ScansModule } from './scans/scans.module.js';
 import { AiFeedbackModule } from './ai-feedback/ai-feedback.module.js';
+import { ChatbotModule } from './chatbot/chatbot.module.js';
 
 @Module({
   imports: [
@@ -22,7 +23,8 @@ import { AiFeedbackModule } from './ai-feedback/ai-feedback.module.js';
     ProjectsModule,
     SourceCodeModule,
     ScansModule,
-    AiFeedbackModule
+    AiFeedbackModule,
+    ChatbotModule
   ],
   controllers: [AppController],
   providers: [AppService],

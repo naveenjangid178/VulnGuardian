@@ -16,6 +16,7 @@ import Alert from "../../components/ui/Alert";
 import Button, { Spinner, buttonStyles } from "../../components/ui/Button";
 import Icon, { type IconName } from "../../components/ui/Icon";
 import { cn, scrollArea } from "../../components/ui/cn";
+import ScanPageChat from "../../components/ScanPageChat";
 
 const card =
   "rounded-2xl border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
@@ -29,6 +30,16 @@ export default function SourceCodePage() {
   const requestedSnapshotId = searchParams.get("snapshotId");
 
   const [snapshots, setSnapshots] = useState<SourceSnapshot[]>([]);
+
+  // Sync selectedSnapshot with URL snapshotId param
+  useEffect(() => {
+    if (requestedSnapshotId && snapshots.length > 0) {
+      const snapshot = snapshots.find((s) => s.id === requestedSnapshotId);
+      if (snapshot) {
+        setSelectedSnapshot(snapshot);
+      }
+    }
+  }, [requestedSnapshotId, snapshots]);
   const [selectedSnapshot, setSelectedSnapshot] =
     useState<SourceSnapshot | null>(null);
 
@@ -495,6 +506,15 @@ export default function SourceCodePage() {
           );
         })}
       </ol>
+
+      {/* Security Assistant Chat - Appears after scan completes */}
+      {(scanResult && scanResult.detections && scanResult.detections.length > 0) && (
+        <ScanPageChat
+          projectId={projectId!}
+          scanId={scanResult.scan_id}
+          snapshotId={selectedSnapshot?.id}
+        />
+      )}
 
       {/* Workspace panels */}
       <div className="grid items-start gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">

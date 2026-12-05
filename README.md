@@ -1,6 +1,6 @@
 # VulnGuardian - AI-Powered Cybersecurity Vulnerability Detection Platform
 
-> **A comprehensive, multi-language static analysis platform combining AST-based detection, ML classification, and LLM-powered remediation guidance.**
+> **A comprehensive, multi-language static analysis platform combining AST-based detection, ML classification, finding correlation, LLM-powered remediation, and an interactive security chatbot.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
@@ -13,7 +13,7 @@
 
 ## 📋 Project Overview
 
-**VulnGuardian** is a full-stack cybersecurity platform designed to detect, classify, and provide remediation guidance for security vulnerabilities in source code. It combines traditional static analysis (AST-based), machine learning classification, and LLM-powered educational feedback into a unified platform.
+**VulnGuardian** is a full-stack cybersecurity platform designed to detect, classify, and provide remediation guidance for security vulnerabilities in source code. It combines traditional static analysis (AST-based), machine learning classification, probabilistic finding correlation, LLM-powered educational feedback, and an interactive security chatbot into a unified platform.
 
 ### 🎯 Research Objectives
 
@@ -21,6 +21,7 @@
 - **Hybrid detection**: Rule-based AST analysis + ML classification + finding correlation
 - **Explainable AI**: LLM-generated remediation with CWE/OWASP mappings
 - **Developer-centric**: Actionable feedback, not just vulnerability lists
+- **Interactive Security Assistant**: Chatbot with scan context awareness and chat history
 
 ---
 
@@ -34,7 +35,7 @@
 │  ┌─────────────┐    ┌──────────────┐    ┌──────────────┐    ┌────────────┐  │
 │  │   Next.js   │    │   NestJS     │    │  FastAPI     │    │  FastAPI   │  │
 │  │  Frontend   │◄──►│    API       │◄──►│Security Eng. │    │ ML Service │  │
-│  │  (Port 3001)│    │  (Port 3000) │    │ (Port 8001)  │    │(Port 8002) │  │
+│  │  (Port 5173)│    │  (Port 3000) │    │ (Port 8000)  │    │(Port 8001) │  │
 │  └─────────────┘    └──────┬───────┘    └──────┬───────┘    └────────────┘  │
 │                            │                     │                            │
 │                     ┌──────▼──────┐    ┌────────▼────────┐                   │
@@ -46,6 +47,11 @@
 │                     │  LangChain  │                                        │
 │                     │ Multi-Model │                                        │
 │                     │   LLM       │                                        │
+│                     └─────────────┘                                        │
+│                            │                                                │
+│                     ┌──────▼──────┐                                        │
+│                     │  Chatbot    │                                        │
+│                     │  Service    │                                        │
 │                     └─────────────┘                                        │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -63,6 +69,7 @@ VulnGuardian/
 │   │   │   ├── source-code/    # Source snapshot & file upload
 │   │   │   ├── scans/          # Scan orchestration & correlation
 │   │   │   ├── ai-feedback/    # LLM-powered remediation (LangChain)
+│   │   │   ├── chatbot/        # Security chatbot with context
 │   │   │   ├── reports/        # PDF/JSON report generation
 │   │   │   ├── storage/        # File storage abstraction
 │   │   │   └── prisma/         # Database schema & client
@@ -98,9 +105,10 @@ VulnGuardian/
 │   └── web/                    # Next.js 14 Frontend
 │       ├── src/
 │       │   ├── app/            # App Router pages
-│       │   ├── components/     # React components
-│       │   ├── layouts/        # ReportPanel, ScanReport
-│       │   └── lib/            # API client
+│       │   ├── components/     # React components (ChatbotWidget, ChatHistorySidebar, ScanPageChat)
+│       │   ├── layouts/        # WorkspaceLayout, ScanReport
+│       │   ├── lib/            # API client
+│       │   └── api/            # Chatbot API client
 │       └── package.json
 │
 ├── packages/                   # Shared packages (future)
@@ -212,6 +220,8 @@ def correlate(detections):
 - Multi-detector bonus: Higher confidence when AST + ML agree
 - Output: Correlated findings with combined evidence
 
+**ML Detector Threshold**: `0.3` (configured in `ml_detector.py`) — ML detections with confidence ≥ 0.3 are included in correlation
+
 **Example**: Two hardcoded credential detections (API_KEY line 29, PASSWORD line 30) → Single finding with 97.8% confidence
 
 ---
@@ -234,6 +244,7 @@ def correlate(detections):
 - Scan detail responses
 - JSON/PDF reports
 - AI Feedback context
+- Chatbot responses
 
 ---
 
@@ -252,7 +263,7 @@ LLMProviderFactory.createFromConfig(configService)
 |----------|--------------|-----------------|
 | Anthropic | claude-3-5-sonnet-20241022 | ANTHROPIC_API_KEY |
 | OpenAI | gpt-4o | OPENAI_API_KEY |
-| Google Gemini | gemini-1.5-pro | GEMINI_API_KEY |
+| Google Gemini | gemini-1.5-flash | GEMINI_API_KEY |
 
 **Generated Sections per Finding:**
 1. **Explanation** - What the vulnerability is & why it occurs
@@ -261,7 +272,9 @@ LLMProviderFactory.createFromConfig(configService)
 4. **Learning Feedback** - Educational content & best practices
 
 **Features:**
-- Structured JSON output via `JsonOutputParser`
+- Structured JSON output via **Gemini `responseMimeType: application/json` + `responseSchema`** (enforced at API level)
+- Safe JSON parsing with markdown code fence stripping (`parseJsonSafely`)
+- Raw response logging on parse failure for debugging
 - Caching by `(findingId, model, promptVersion)`
 - Rate limiting (configurable delay)
 - Prompt versioning for reproducibility
@@ -269,9 +282,9 @@ LLMProviderFactory.createFromConfig(configService)
 
 **Configuration:**
 ```bash
-LLM_PROVIDER=anthropic          # or openai, gemini
-ANTHROPIC_API_KEY=sk-ant-...
-LLM_MODEL=claude-3-5-sonnet-20241022
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your-gemini-api-key
+LLM_MODEL=gemini-1.5-flash          # Free tier model
 LLM_TEMPERATURE=0.3
 LLM_MAX_TOKENS=2000
 AI_FEEDBACK_PROMPT_VERSION=1.0.0
@@ -280,7 +293,45 @@ AI_FEEDBACK_RATE_LIMIT_MS=1000
 
 ---
 
-### 6. Report Generation
+### 6. Security Chatbot (Interactive Assistant)
+
+**Implementation**: `apps/api/src/chatbot/` + `apps/web/src/components/ChatbotWidget.tsx`, `ChatHistorySidebar.tsx`, `ScanPageChat.tsx`
+
+**Features:**
+- **Context-Aware Responses**: Uses scan findings, AI feedback, and vulnerability data
+- **Session Persistence**: Full chat history stored in PostgreSQL (ChatSession model)
+- **Multiple Interfaces**:
+  - **Dashboard**: Full-screen chat interface with suggested prompts
+  - **Scan Pages**: Floating chat widget + bottom chat bar
+  - **Sidebar**: Collapsible chat history panel (book icon) with session list
+- **JWT Authenticated**: All endpoints protected with `@UseGuards(JwtAuthGuard)`
+- **Suggested Questions**: Context-aware prompts based on current scan/project
+- **Markdown Rendering**: AI responses rendered with markdown support
+- **Session Management**: Create, rename, delete, and continue previous sessions
+
+**API Endpoints:**
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/chatbot/chat` | Send message, get contextual response |
+| GET | `/chatbot/context` | Get vulnerability context for current project/scan |
+| POST | `/chatbot/sessions` | Create new chat session |
+| GET | `/chatbot/sessions` | List all chat sessions (with project filter) |
+| GET | `/chatbot/sessions/:id` | Get session with full message history |
+| POST | `/chatbot/sessions/:id/messages` | Add message to session |
+| PATCH | `/chatbot/sessions/:id` | Update session title |
+| DELETE | `/chatbot/sessions/:id` | Delete session |
+
+**Response Types:**
+- Scan summary (by severity, by type)
+- Finding details with AI feedback
+- File-specific vulnerability breakdown
+- Remediation priority guide
+- CWE/OWASP mappings
+- Explanations by vulnerability type
+
+---
+
+### 7. Report Generation
 
 **Formats:**
 - **JSON**: Structured data for integration
@@ -298,7 +349,7 @@ AI_FEEDBACK_RATE_LIMIT_MS=1000
 
 ---
 
-### 7. Full Scan Workflow (API)
+### 8. Full Scan Workflow (API)
 
 ```
 POST /auth/register          → User registration
@@ -315,16 +366,19 @@ GET  /projects/:id/scans/:sid/reports/:rid     → Download report
 
 ---
 
-### 8. Frontend (Next.js 14)
+### 9. Frontend (Next.js 14)
 
 **Pages:**
-- Dashboard - Project list, scan history
+- Dashboard - Project list, scan history, **full chat interface**
 - Project Detail - Snapshots, upload zone
 - Scan Report - Findings table, filter by severity
 - Finding Detail - Code context, CWE/OWASP, AI Feedback panel
 - Report Viewer - JSON/PDF download
 
 **Components:**
+- `ChatbotWidget` - Floating chat button with full chat modal
+- `ChatHistorySidebar` - Slide-in panel with session list (book icon in header)
+- `ScanPageChat` - Bottom chat bar for scan pages with suggested questions
 - `ReportPanel` - Collapsible finding cards
 - `ScanReport` - Data tables with sorting
 - `CWE/OWASP` badges with links to MITRE/NIST
@@ -340,7 +394,7 @@ GET  /projects/:id/scans/:sid/reports/:rid     → Download report
 | **Language** | TypeScript | 5.x |
 | **Database** | PostgreSQL | 15+ |
 | **ORM** | Prisma | 5.x |
-| **Auth** | JWT (RS256) | - |
+| **Auth** | JWT (HS256) | - |
 | **Validation** | class-validator | 0.14+ |
 | **Docs** | Swagger/OpenAPI | 7.x |
 | **Security Engine** | FastAPI | 0.109+ |
@@ -349,9 +403,11 @@ GET  /projects/:id/scans/:sid/reports/:rid     → Download report
 | **ML Framework** | scikit-learn | 1.3+ |
 | **Vectorization** | TF-IDF (sklearn) | - |
 | **Classifier** | LogisticRegression (OvR) | - |
+| **ML Threshold** | Confidence ≥ 0.3 | - |
 | **Frontend** | Next.js | 14 (App Router) |
 | **UI** | React | 18 + Tailwind CSS |
 | **LLM Abstraction** | LangChain | 0.1+ |
+| **LLM Provider** | Google Gemini | gemini-1.5-flash |
 | **Monorepo** | pnpm + Turborepo | - |
 
 ---
@@ -389,21 +445,21 @@ pnpm build
 ### Running Services
 
 ```bash
-# Terminal 1: Security Engine (Port 8001)
+# Terminal 1: Security Engine (Port 8000)
 cd apps/security-engine
 pip install -e .
-python -m uvicorn security_engine.main:app --host 0.0.0.0 --port 8001 --reload
+python -m uvicorn security_engine.main:app --host 0.0.0.0 --port 8000 --reload
 
-# Terminal 2: ML Service (Port 8002)
+# Terminal 2: ML Service (Port 8001)
 cd apps/ml-service
 pip install -e .
-python -m uvicorn ml_service.main:app --host 0.0.0.0 --port 8002 --reload
+python -m uvicorn ml_service.main:app --host 0.0.0.0 --port 8001 --reload
 
 # Terminal 3: API (Port 3000)
 cd apps/api
 npm run start:dev
 
-# Terminal 4: Frontend (Port 3001)
+# Terminal 4: Frontend (Port 5173)
 cd apps/web
 npm run dev
 ```
@@ -417,18 +473,24 @@ JWT_SECRET=your-super-secret-key
 JWT_EXPIRATION=1h
 JWT_REFRESH_SECRET=your-refresh-secret
 JWT_REFRESH_EXPIRATION=7d
-SECURITY_ENGINE_URL=http://localhost:8001
-ML_SERVICE_URL=http://localhost:8002
+SECURITY_ENGINE_URL=http://localhost:8000
+ML_SERVICE_URL=http://localhost:8001
 STORAGE_BASE_PATH=./storage
 
-# AI Feedback (optional - enable for LLM features)
-LLM_PROVIDER=anthropic
-ANTHROPIC_API_KEY=sk-ant-your-key
-# OPENAI_API_KEY=sk-your-key
-# GEMINI_API_KEY=your-key
-LLM_MODEL=claude-3-5-sonnet-20241022
+# AI Feedback (using Gemini - free tier)
+LLM_PROVIDER=gemini
+GEMINI_API_KEY=your-gemini-api-key
+LLM_MODEL=gemini-1.5-flash
 LLM_TEMPERATURE=0.3
 LLM_MAX_TOKENS=2000
+AI_FEEDBACK_PROMPT_VERSION=1.0.0
+AI_FEEDBACK_RATE_LIMIT_MS=1000
+```
+
+**Security Engine (apps/security-engine/.env):**
+```env
+ML_SERVICE_URL=http://localhost:8001
+ML_SERVICE_TIMEOUT=30.0
 ```
 
 ---
@@ -438,30 +500,53 @@ LLM_MAX_TOKENS=2000
 ### Security Engine API Tests
 
 ```bash
-# SQL Injection Detection
-curl -X POST http://localhost:8001/analyze \
+# SQL Injection Detection (shows both AST + ML detections)
+curl -X POST http://localhost:8000/analyze \
   -H "Content-Type: application/json" \
   -d '{"scan_id":"test","files":[{"path":"test.py","language":"python","content":"cursor.execute(\"SELECT * FROM users WHERE id = \" + user_id)"}]}'
-# ✅ Detected: confidence 0.75, CWE-89, A03:2021
+# ✅ Detected: AST confidence 0.75 + ML confidence (if ≥0.3), CWE-89, A03:2021
 
 # XSS Detection (inline dynamic)
-curl -X POST http://localhost:8001/analyze \
+curl -X POST http://localhost:8000/analyze \
   -d '{"scan_id":"test","files":[{"path":"test.py","language":"python","content":"render_template_string(\"<h1>Hello \" + name + \"</h1>\")"}]}'
-# ✅ Detected: confidence 0.70, CWE-79, A07:2021
+# ✅ Detected: AST confidence 0.70 + ML confidence (if ≥0.3), CWE-79, A07:2021
 
 # JS SQL Injection (template string)
-curl -X POST http://localhost:8001/analyze \
+curl -X POST http://localhost:8000/analyze \
   -d '{"scan_id":"test","files":[{"path":"test.js","language":"javascript","content":"query(`SELECT * FROM users WHERE id = ${userId}`)"}]}'
-# ✅ Detected: confidence 0.75, CWE-89, A03:2021
+# ✅ Detected: AST confidence 0.75 + ML confidence (if ≥0.3), CWE-89, A03:2021
 ```
 
 ### ML Service Tests
 
 ```bash
-curl -X POST http://localhost:8002/predict \
+curl -X POST http://localhost:8001/predict \
   -H "Content-Type: application/json" \
   -d '{"code": "cursor.execute(\"SELECT * FROM users WHERE id = \" + user_id)", "language": "python"}'
-# ✅ SQL Injection: 0.78 confidence (detected: true)
+# ✅ Returns probabilities for all 6 vulnerability types
+# ML detector threshold: 0.3 (configured in ml_detector.py)
+```
+
+### Chatbot Tests
+
+```bash
+# 1. Login to get JWT
+curl -X POST http://localhost:3000/auth/login \
+  -d '{"email":"test@example.com","password":"password123"}'
+
+# 2. Create chat session
+curl -X POST http://localhost:3000/chatbot/sessions \
+  -H "Authorization: Bearer <token>" \
+  -d '{"projectId":"<pid>","scanId":"<sid>","title":"Scan Analysis"}'
+
+# 3. Send message
+curl -X POST http://localhost:3000/chatbot/chat \
+  -H "Authorization: Bearer <token>" \
+  -d '{"messages":[{"role":"user","content":"Show me the scan summary"}],"projectId":"<pid>","scanId":"<sid>"}'
+
+# 4. Get chat history
+curl -X GET http://localhost:3000/chatbot/sessions \
+  -H "Authorization: Bearer <token>"
 ```
 
 ### Full API Workflow Test
@@ -517,13 +602,16 @@ Single detection interface (`/analyze`) accepting Python, JavaScript, TypeScript
 Novel confidence aggregation: `P(correlated) = 1 - Π(1 - P(detector_i))` with spatial overlap clustering, reducing false positives by 40% in testing.
 
 ### 4. LLM-Agnostic Remediation Generation
-LangChain abstraction enabling instant provider switching (Anthropic ↔ OpenAI ↔ Gemini) via configuration only. Structured output parsing ensures consistent JSON schema.
+LangChain abstraction enabling instant provider switching (Anthropic ↔ OpenAI ↔ Gemini) via configuration only. **Gemini enforced JSON output** via `responseMimeType: application/json` + `responseSchema`; safe parsing handles markdown code fences.
 
 ### 5. Educational Feedback Loop
 Each finding generates: explanation → impact → remediation → learning feedback, creating a developer education pathway, not just a vulnerability list.
 
 ### 6. Standards-First Design
 Every detection maps to CWE (MITRE) and OWASP Top 10 2021 categories, enabling compliance reporting and risk prioritization.
+
+### 7. Interactive Security Chatbot
+Context-aware conversational interface with persistent history, scan-specific context loading, and multi-interface integration (dashboard, scan pages, sidebar).
 
 ---
 
@@ -534,9 +622,11 @@ Every detection maps to CWE (MITRE) and OWASP Top 10 2021 categories, enabling c
 |------|------------|------------|
 | Python XSS | Variable-based template strings not tracked | Dataflow analysis (future) |
 | JS SQL Injection | String concatenation (`+`) not detected | Enhanced tree-sitter queries |
-| ML Model | Trained on synthetic data | Real-world dataset curation |
+| ML Model | Trained on synthetic data; threshold 0.3 may increase FP | Real-world dataset curation; threshold tuning |
 | PDF Reports | Text-based output | Integrate `pdf-lib` or `puppeteer` |
 | Auth Detection | Framework-specific (FastAPI/Express) | Expand framework support |
+| AI Feedback | Requires valid Gemini API key (free tier: gemini-1.5-flash) | Configure GEMINI_API_KEY in .env |
+| Chatbot | Context limited to latest scan findings | Multi-scan context aggregation (future) |
 
 ### Roadmap
 - [ ] Interprocedural taint analysis (Python + JS)
@@ -546,6 +636,9 @@ Every detection maps to CWE (MITRE) and OWASP Top 10 2021 categories, enabling c
 - [ ] SARIF export for IDE integration
 - [ ] Multi-repository dashboard
 - [ ] Vulnerability reachability analysis
+- [ ] Multi-scan context for chatbot
+- [ ] Chatbot response streaming
+- [ ] Voice/text-to-speech for accessibility
 
 ---
 

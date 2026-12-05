@@ -61,6 +61,12 @@ apiClient.interceptors.request.use(
       delete config.headers['Content-Type'];
     }
 
+    // Add Authorization header with access token
+    const accessToken = localStorage.getItem('accessToken');
+    if (accessToken) {
+      config.headers.set('Authorization', `Bearer ${accessToken}`);
+    }
+
     return config;
   },
 );

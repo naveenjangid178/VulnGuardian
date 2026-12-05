@@ -13,7 +13,6 @@ import { StorageService } from '../storage/storage.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import { HumanMessage, SystemMessage } from '@langchain/core/messages';
-import { JsonOutputParser } from '@langchain/core/output_parsers';
 import { LLMProviderFactory } from './llm.provider.js';
 
 type JsonValue = Prisma.JsonValue;
@@ -73,7 +72,6 @@ export class AiFeedbackService {
   private readonly promptVersion: string;
   private readonly rateLimitDelayMs: number;
   private readonly llm: BaseChatModel;
-  private readonly outputParser: JsonOutputParser;
   private lastRequestTime = 0;
 
   constructor(
@@ -87,12 +85,10 @@ export class AiFeedbackService {
 
     try {
       this.llm = LLMProviderFactory.createFromConfig(this.config);
-      this.outputParser = new JsonOutputParser();
       this.logger.log(`AI Feedback initialized with model: ${this.model}`);
     } catch (error) {
       this.logger.warn(`AI Feedback not configured: ${error}. Set LLM_PROVIDER and corresponding API key.`);
       this.llm = null as any;
-      this.outputParser = null as any;
     }
   }
 
@@ -356,7 +352,7 @@ Format your response as JSON with these exact keys: "explanation", "impact", "re
   }
 
   /**
-   * Call the LLM using LangChain with rate limiting
+   * Call the LLM using LangChain with rate limiting and safe JSON parsing
    */
   private async callLlm(finding: FindingWithDetails, codeSnippet: string): Promise<AiFeedbackInput> {
     // Rate limiting
@@ -372,15 +368,24 @@ Format your response as JSON with these exact keys: "explanation", "impact", "re
     try {
       // Build messages for LangChain
       const systemMessage = new SystemMessage(
-        'You are a security expert. Generate clear, accurate, and actionable security feedback. Always respond with valid JSON.'
+        'You are a security expert. Generate clear, accurate, and actionable security feedback. Always respond with valid JSON only - no markdown, no code blocks, no extra text.'
       );
       const humanMessage = new HumanMessage(prompt);
 
-      // Create chain with output parser
-      const chain = this.llm.pipe(this.outputParser);
+      // Call the LLM directly (Gemini now enforces JSON via responseSchema)
+      const response = await this.llm.invoke([systemMessage, humanMessage]);
 
-      // Call the LLM with parsed output
-      const feedback = await chain.invoke([systemMessage, humanMessage]);
+      // Safely parse the response content
+      const rawContent = response.content as string;
+      let feedback: AiFeedbackInput;
+
+      try {
+        feedback = this.parseJsonSafely(rawContent);
+      } catch (parseError) {
+        // Log raw response for debugging
+        this.logger.error(`JSON parse failed. Raw response: ${rawContent.substring(0, 500)}...`);
+        throw new InternalServerErrorException(`Failed to parse AI response as JSON: ${parseError instanceof Error ? parseError.message : String(parseError)}`);
+      }
 
       // Validate required fields
       if (
@@ -392,7 +397,7 @@ Format your response as JSON with these exact keys: "explanation", "impact", "re
         throw new InternalServerErrorException('AI response missing required fields');
       }
 
-      return feedback as AiFeedbackInput;
+      return feedback;
     } catch (error) {
       // Handle rate limiting errors from different providers
       const errorMessage = error instanceof Error ? error.message : String(error);
@@ -408,6 +413,41 @@ Format your response as JSON with these exact keys: "explanation", "impact", "re
 
       throw new InternalServerErrorException('Failed to generate AI feedback');
     }
+  }
+
+  /**
+   * Safely parse JSON from LLM response, handling common issues like markdown code blocks
+   */
+  private parseJsonSafely(rawContent: string): AiFeedbackInput {
+    if (!rawContent || typeof rawContent !== 'string') {
+      throw new Error('Empty or invalid response content');
+    }
+
+    let cleaned = rawContent.trim();
+
+    // Remove markdown code fences if present (e.g., ```json\n...\n``` or ```\n...\n```)
+    const codeFenceMatch = cleaned.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/);
+    if (codeFenceMatch) {
+      cleaned = codeFenceMatch[1].trim();
+    }
+
+    // Parse JSON
+    const parsed = JSON.parse(cleaned);
+
+    // Validate structure
+    if (typeof parsed !== 'object' || parsed === null) {
+      throw new Error('Parsed JSON is not an object');
+    }
+
+    // Ensure all required fields are strings (code snippets in remediation will be properly escaped)
+    const requiredFields: (keyof AiFeedbackInput)[] = ['explanation', 'impact', 'remediation', 'learningFeedback'];
+    for (const field of requiredFields) {
+      if (typeof parsed[field] !== 'string') {
+        throw new Error(`Field "${field}" is not a string: ${typeof parsed[field]}`);
+      }
+    }
+
+    return parsed as AiFeedbackInput;
   }
 
   private sleep(ms: number): Promise<void> {

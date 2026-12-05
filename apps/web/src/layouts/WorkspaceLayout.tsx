@@ -10,10 +10,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clearAuth } from "../api/auth-storage";
 import { getProjects, type Project } from "../api/projects";
 import { getSnapshots, type SourceSnapshot } from "../api/source-code";
+import { getChatHistory, type ChatSession } from "../api/chatbot";
 import Button from "../components/ui/Button";
 import Icon, { type IconName } from "../components/ui/Icon";
 import { cn, scrollArea } from "../components/ui/cn";
 import ReportPanel from "./ReportPanel";
+import ChatbotWidget from "../components/ChatbotWidget";
+import ChatHistorySidebar from "../components/ChatHistorySidebar";
 import {
   SCAN_EVENT,
   WORKSPACE_EVENT,
@@ -70,6 +73,25 @@ function readCollapsed() {
   }
 }
 
+function formatDate(dateString: string) {
+  try {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+
+    if (diffMins < 1) return "Just now";
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return date.toLocaleDateString();
+  } catch {
+    return "";
+  }
+}
+
 export default function WorkspaceLayout() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,8 +122,34 @@ export default function WorkspaceLayout() {
     null,
   );
 
+  // Chat history sidebar state
+  const [chatHistoryOpen, setChatHistoryOpen] = useState(false);
+  const [currentChatSessionId, setCurrentChatSessionId] = useState<string | undefined>(undefined);
+
+  // Chat history for sidebar
+  const [sidebarChatSessions, setSidebarChatSessions] = useState<ChatSession[]>([]);
+  const [sidebarChatLoading, setSidebarChatLoading] = useState(true);
+
+  // Load chat history for sidebar
+  useEffect(() => {
+    const loadSidebarChatHistory = async () => {
+      const token = localStorage.getItem("accessToken");
+      if (!token) return;
+      try {
+        const data = await getChatHistory();
+        setSidebarChatSessions(data.sessions);
+      } catch (err) {
+        console.error('Failed to load chat history for sidebar:', err);
+      } finally {
+        setSidebarChatLoading(false);
+      }
+    };
+    loadSidebarChatHistory();
+  }, []);
+
   const activeProjectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
   const isSourceRoute = /^\/projects\/[^/]+\/source/.test(location.pathname);
+  const isDashboard = location.pathname === '/dashboard';
 
   const findingsCount = useMemo(() => {
     if (!scanResult) return null;
@@ -697,6 +745,84 @@ export default function WorkspaceLayout() {
           )}
         </div>
 
+        {/* Chat History Section in Sidebar */}
+        <div className="shrink-0 border-t border-zinc-200 p-3">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-xs font-medium text-zinc-500 uppercase tracking-wider">
+              Chat History
+            </h3>
+            <button
+              type="button"
+              onClick={() => setChatHistoryOpen(true)}
+              className="text-xs font-medium text-blue-600 hover:text-blue-700"
+              title="View full chat history"
+            >
+              View all
+            </button>
+          </div>
+
+          {sidebarChatLoading ? (
+            <div className="space-y-1.5">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-14 animate-pulse rounded-lg bg-zinc-100" />
+              ))}
+            </div>
+          ) : sidebarChatSessions.length === 0 ? (
+            <div className="text-center py-3">
+              <Icon name="book" className="mx-auto mb-1.5 h-6 w-6 text-zinc-300" />
+              <p className="text-xs text-zinc-500">No chat history yet</p>
+              <p className="text-[11px] text-zinc-400 mt-0.5">
+                Start a conversation on the Dashboard
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1 max-h-48 overflow-y-auto">
+              {sidebarChatSessions.slice(0, 5).map((session) => (
+                <button
+                  key={session.id}
+                  type="button"
+                  onClick={() => {
+                    setCurrentChatSessionId(session.id);
+                    setChatHistoryOpen(false);
+                  }}
+                  className={cn(
+                    "w-full text-left rounded-lg px-2.5 py-2 transition duration-150",
+                    "hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900",
+                    currentChatSessionId === session.id
+                      ? "bg-blue-50 text-zinc-900"
+                      : "text-zinc-700 hover:text-zinc-900",
+                  )}
+                >
+                  <p className="truncate text-sm font-medium">
+                    {session.title || 'Untitled Chat'}
+                  </p>
+                  <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-zinc-500">
+                    {session.projectName && (
+                      <>
+                        <Icon name="folder" className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">{session.projectName}</span>
+                      </>
+                    )}
+                    <span className="text-zinc-400">·</span>
+                    <span>{formatDate(session.updatedAt)}</span>
+                    <span className="text-zinc-400">·</span>
+                    <span>{session.messageCount} msgs</span>
+                  </div>
+                </button>
+              ))}
+              {sidebarChatSessions.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => setChatHistoryOpen(true)}
+                  className="w-full text-center text-xs font-medium text-blue-600 hover:text-blue-700 py-1.5"
+                >
+                  +{sidebarChatSessions.length - 5} more chats
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="shrink-0 border-t border-zinc-200 p-3">
           <button
             type="button"
@@ -847,6 +973,23 @@ export default function WorkspaceLayout() {
               </Button>
             </div>
           )}
+
+          {/* Chat History Toggle */}
+          <div className="hidden shrink-0 xl:block">
+            <button
+              type="button"
+              onClick={() => setChatHistoryOpen((open) => !open)}
+              aria-pressed={chatHistoryOpen}
+              aria-label={chatHistoryOpen ? "Hide chat history" : "Show chat history"}
+              title={chatHistoryOpen ? "Hide chat history" : "Show chat history"}
+              className={cn(
+                iconButton,
+                chatHistoryOpen && "bg-zinc-100 text-zinc-900",
+              )}
+            >
+              <Icon name="book" className="h-[18px] w-[18px]" />
+            </button>
+          </div>
         </header>
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -884,6 +1027,38 @@ export default function WorkspaceLayout() {
           )}
         </div>
       </main>
+
+      {/* Chat History Sidebar Panel */}
+      {chatHistoryOpen && (
+        <div
+          aria-hidden={!chatHistoryOpen}
+          className={cn(
+            "fixed inset-y-0 right-0 z-40 w-80 border-l border-zinc-200 bg-white shadow-xl transition-[width,visibility] duration-200 ease-out motion-reduce:transition-none xl:block",
+          )}
+        >
+          <ChatHistorySidebar
+            projectId={activeProjectId}
+            onSelectSession={(session) => {
+              if (session.id === 'new') {
+                setCurrentChatSessionId(undefined);
+              } else {
+                setCurrentChatSessionId(session.id);
+              }
+              setChatHistoryOpen(false);
+            }}
+            onClose={() => setChatHistoryOpen(false)}
+            currentSessionId={currentChatSessionId}
+          />
+        </div>
+      )}
+
+      {/* Security Assistant Chatbot - hidden on dashboard (dashboard has its own chat) */}
+      {!isDashboard && (
+        <ChatbotWidget
+          projectId={activeProjectId}
+          sessionId={currentChatSessionId}
+        />
+      )}
     </div>
   );
 }

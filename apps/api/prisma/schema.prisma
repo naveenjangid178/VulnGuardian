@@ -7,9 +7,275 @@ datasource db {
   provider = "postgresql"
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
+model User {
+  id            String          @id @default(uuid())
+  email         String          @unique
+  passwordHash  String
+  name          String?
+  role          UserRole        @default(USER)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  chatSessions  ChatSession[]
+  ownedProjects Project[]       @relation("ProjectOwner")
+  memberships   ProjectMember[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  tokenHash String
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Project {
+  id           String           @id @default(uuid())
+  name         String
+  description  String?
+  ownerId      String
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  chatSessions ChatSession[]
+  owner        User             @relation("ProjectOwner", fields: [ownerId], references: [id])
+  members      ProjectMember[]
+  scans        Scan[]
+  snapshots    SourceSnapshot[]
+
+  @@index([ownerId])
+}
+
+model ProjectMember {
+  id        String            @id @default(uuid())
+  userId    String
+  projectId String
+  role      ProjectMemberRole @default(MEMBER)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, projectId])
+  @@index([userId])
+  @@index([projectId])
+}
+
+model SourceSnapshot {
+  id          String       @id @default(uuid())
+  projectId   String
+  version     Int
+  sourceType  SourceType
+  storageKey  String
+  contentHash String
+  commitSha   String?
+  createdAt   DateTime     @default(now())
+  scans       Scan[]
+  files       SourceFile[]
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+  @@index([projectId])
+  @@index([contentHash])
+}
+
+model SourceFile {
+  id          String            @id @default(uuid())
+  snapshotId  String
+  path        String
+  language    String
+  size        Int
+  contentHash String
+  storageKey  String
+  createdAt   DateTime          @default(now())
+  detections  DetectionResult[]
+  findings    Finding[]
+  snapshot    SourceSnapshot    @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@unique([snapshotId, path])
+  @@index([snapshotId])
+  @@index([contentHash])
+}
+
+model Scan {
+  id             String            @id @default(uuid())
+  projectId      String
+  snapshotId     String
+  status         ScanStatus        @default(QUEUED)
+  scannerVersion String?
+  modelVersion   String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  chatSessions   ChatSession[]
+  detections     DetectionResult[]
+  findings       Finding[]
+  reports        Report[]
+  project        Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  snapshot       SourceSnapshot    @relation(fields: [snapshotId], references: [id])
+
+  @@index([projectId])
+  @@index([snapshotId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model DetectionResult {
+  id              String        @id @default(uuid())
+  scanId          String
+  detectorType    DetectorType
+  vulnerabilityId String
+  sourceFileId    String
+  startLine       Int
+  startColumn     Int?
+  endLine         Int
+  endColumn       Int?
+  confidence      Float
+  evidence        Json?
+  createdAt       DateTime      @default(now())
+  scan            Scan          @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  sourceFile      SourceFile    @relation(fields: [sourceFileId], references: [id])
+  vulnerability   Vulnerability @relation(fields: [vulnerabilityId], references: [id])
+
+  @@index([scanId])
+  @@index([vulnerabilityId])
+  @@index([sourceFileId])
+  @@index([detectorType])
+}
+
+model Finding {
+  id              String        @id @default(uuid())
+  scanId          String
+  vulnerabilityId String
+  sourceFileId    String
+  severity        String
+  confidence      Float
+  startLine       Int
+  startColumn     Int?
+  endLine         Int
+  endColumn       Int?
+  evidence        Json?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  aiFeedback      AIFeedback[]
+  scan            Scan          @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  sourceFile      SourceFile    @relation(fields: [sourceFileId], references: [id])
+  vulnerability   Vulnerability @relation(fields: [vulnerabilityId], references: [id])
+
+  @@index([scanId])
+  @@index([vulnerabilityId])
+  @@index([sourceFileId])
+  @@index([severity])
+}
+
+model Vulnerability {
+  id            String               @id @default(uuid())
+  name          String
+  slug          String               @unique
+  description   String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  severity      String               @default("MEDIUM")
+  detections    DetectionResult[]
+  findings      Finding[]
+  cweMappings   VulnerabilityCWE[]
+  owaspMappings VulnerabilityOWASP[]
+}
+
+model CWE {
+  id              String             @id @default(uuid())
+  identifier      String             @unique
+  name            String
+  description     String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  vulnerabilities VulnerabilityCWE[]
+}
+
+model VulnerabilityCWE {
+  vulnerabilityId String
+  cweId           String
+  cwe             CWE           @relation(fields: [cweId], references: [id], onDelete: Cascade)
+  vulnerability   Vulnerability @relation(fields: [vulnerabilityId], references: [id], onDelete: Cascade)
+
+  @@id([vulnerabilityId, cweId])
+  @@index([cweId])
+}
+
+model OWASPCategory {
+  id              String               @id @default(uuid())
+  identifier      String               @unique
+  name            String
+  description     String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  vulnerabilities VulnerabilityOWASP[]
+}
+
+model VulnerabilityOWASP {
+  vulnerabilityId String
+  owaspCategoryId String
+  owaspCategory   OWASPCategory @relation(fields: [owaspCategoryId], references: [id], onDelete: Cascade)
+  vulnerability   Vulnerability @relation(fields: [vulnerabilityId], references: [id], onDelete: Cascade)
+
+  @@id([vulnerabilityId, owaspCategoryId])
+  @@index([owaspCategoryId])
+}
+
+model AIFeedback {
+  id               String   @id @default(uuid())
+  findingId        String
+  model            String
+  promptVersion    String
+  explanation      String?
+  impact           String?
+  remediation      String?
+  learningFeedback String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  finding          Finding  @relation(fields: [findingId], references: [id], onDelete: Cascade)
+
+  @@index([findingId])
+}
+
+model Report {
+  id          String       @id @default(uuid())
+  scanId      String
+  format      ReportFormat
+  status      ReportStatus @default(QUEUED)
+  storageKey  String?
+  generatedAt DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  scan        Scan         @relation(fields: [scanId], references: [id], onDelete: Cascade)
+
+  @@index([scanId])
+  @@index([status])
+}
+
+model ChatSession {
+  id        String   @id @default(uuid())
+  userId    String
+  projectId String?
+  scanId    String?
+  title     String   @default("New Chat")
+  messages  Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project   Project? @relation(fields: [projectId], references: [id])
+  scan      Scan?    @relation(fields: [scanId], references: [id])
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([scanId])
+  @@index([updatedAt])
+}
 
 enum UserRole {
   USER
@@ -52,503 +318,4 @@ enum ReportStatus {
   GENERATING
   COMPLETED
   FAILED
-}
-
-// ============================================================
-// USER
-// ============================================================
-
-model User {
-  id             String          @id @default(uuid())
-  email          String          @unique
-  passwordHash   String
-  name           String?
-  role           UserRole        @default(USER)
-
-  // Project ownership
-  ownedProjects  Project[]       @relation("ProjectOwner")
-
-  // Project membership
-  memberships    ProjectMember[]
-
-  refreshTokens RefreshToken[]
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-}
-
-model RefreshToken {
-  id        String    @id @default(uuid())
-  tokenHash String
-  userId    String
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime  @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@index([expiresAt])
-}
-
-// ============================================================
-// PROJECT
-// ============================================================
-
-model Project {
-  id             String           @id @default(uuid())
-  name           String
-  description    String?
-
-  // Project owner
-  ownerId        String
-  owner          User             @relation("ProjectOwner", fields: [ownerId], references: [id])
-
-  // Members
-  members        ProjectMember[]
-
-  // Source history
-  snapshots      SourceSnapshot[]
-
-  // Security scans
-  scans          Scan[]
-
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
-
-  @@index([ownerId])
-}
-
-// ============================================================
-// PROJECT MEMBERS
-// ============================================================
-
-model ProjectMember {
-  id             String            @id @default(uuid())
-
-  userId         String
-  projectId      String
-
-  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  project        Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  role           ProjectMemberRole @default(MEMBER)
-
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
-
-  // A user can only belong to a project once
-  @@unique([userId, projectId])
-
-  @@index([userId])
-  @@index([projectId])
-}
-
-// ============================================================
-// SOURCE SNAPSHOT
-// ============================================================
-//
-// Every scan analyzes one immutable source snapshot.
-// PostgreSQL stores metadata.
-// MinIO/S3 stores the actual source archive/files.
-//
-
-model SourceSnapshot {
-  id             String         @id @default(uuid())
-
-  projectId      String
-  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  // Sequential version within a project
-  version        Int
-
-  // Where the source came from
-  sourceType     SourceType
-
-  // Object-storage location
-  storageKey     String
-
-  // Hash of the complete source snapshot
-  contentHash    String
-
-  // Present when source comes from Git/GitHub
-  commitSha      String?
-
-  // Files belonging to this snapshot
-  files          SourceFile[]
-
-  // Scans performed against this snapshot
-  scans          Scan[]
-
-  createdAt      DateTime       @default(now())
-
-  // Prevent duplicate versions inside a project
-  @@unique([projectId, version])
-
-  @@index([projectId])
-  @@index([contentHash])
-}
-
-// ============================================================
-// SOURCE FILE
-// ============================================================
-//
-// File metadata lives in PostgreSQL.
-// Actual source content lives in MinIO/S3.
-//
-
-model SourceFile {
-  id             String            @id @default(uuid())
-
-  snapshotId     String
-  snapshot       SourceSnapshot    @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
-
-  // Relative path inside the project
-  path           String
-
-  // js / ts / py
-  language       String
-
-  // File size in bytes
-  size           Int
-
-  // Hash of this individual file
-  contentHash    String
-
-  // Object-storage location
-  storageKey     String
-
-  // Detection results associated with this file
-  detections     DetectionResult[]
-
-  // Final findings associated with this file
-  findings       Finding[]
-
-  createdAt      DateTime          @default(now())
-
-  // A path can only occur once inside one snapshot
-  @@unique([snapshotId, path])
-
-  @@index([snapshotId])
-  @@index([contentHash])
-}
-
-// ============================================================
-// SCAN
-// ============================================================
-//
-// One Scan is the parent for the complete security analysis.
-// Detection stages are represented by DetectionResult.
-// Final correlated issues are represented by Finding.
-//
-
-model Scan {
-  id               String            @id @default(uuid())
-
-  projectId        String
-  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-
-  // Exact immutable source version being analyzed
-  snapshotId       String
-  snapshot         SourceSnapshot    @relation(fields: [snapshotId], references: [id])
-
-  // Scan lifecycle
-  status           ScanStatus        @default(QUEUED)
-
-  // Versions used to make the scan reproducible
-  scannerVersion   String?
-  modelVersion     String?
-
-  startedAt        DateTime?
-  completedAt      DateTime?
-
-  // Raw detector outputs
-  detections       DetectionResult[]
-
-  // Correlated final findings
-  findings         Finding[]
-
-  // Generated reports
-  reports          Report[]
-
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-
-  @@index([projectId])
-  @@index([snapshotId])
-  @@index([status])
-  @@index([createdAt])
-}
-
-// ============================================================
-// DETECTION RESULT
-// ============================================================
-//
-// Raw output from static analysis / AST / ML detectors.
-// These are NOT the final findings.
-//
-// Example:
-// STATIC detector -> possible SQL Injection
-// ML detector     -> possible SQL Injection
-//
-// Correlation consumes these results and creates Finding records.
-//
-
-model DetectionResult {
-  id              String         @id @default(uuid())
-
-  scanId          String
-  scan            Scan           @relation(fields: [scanId], references: [id], onDelete: Cascade)
-
-  // Detection mechanism
-  detectorType    DetectorType
-
-  // Vulnerability category predicted/detected
-  vulnerabilityId String
-  vulnerability   Vulnerability  @relation(fields: [vulnerabilityId], references: [id])
-
-  // Exact source location
-  sourceFileId    String
-  sourceFile      SourceFile     @relation(fields: [sourceFileId], references: [id])
-
-  startLine       Int
-  startColumn     Int?
-  endLine         Int
-  endColumn       Int?
-
-  // Detector confidence, separate from severity
-  confidence      Float
-
-  // Detector-specific evidence/metadata
-  // Do NOT store complete source code here.
-  evidence        Json?
-
-  createdAt       DateTime       @default(now())
-
-  @@index([scanId])
-  @@index([vulnerabilityId])
-  @@index([sourceFileId])
-  @@index([detectorType])
-}
-
-// ============================================================
-// FINDING
-// ============================================================
-//
-// A Finding is the final correlated vulnerability result.
-// It is created after combining detection results.
-//
-
-model Finding {
-  id              String         @id @default(uuid())
-
-  scanId          String
-  scan            Scan           @relation(fields: [scanId], references: [id], onDelete: Cascade)
-
-  // What vulnerability was found
-  vulnerabilityId String
-  vulnerability   Vulnerability  @relation(fields: [vulnerabilityId], references: [id])
-
-  // Where it was found
-  sourceFileId    String
-  sourceFile      SourceFile     @relation(fields: [sourceFileId], references: [id])
-
-  // Severity = security impact
-  // Confidence = confidence that detection is valid
-  severity        String
-  confidence      Float
-
-  // Monaco-compatible source location
-  startLine       Int
-  startColumn     Int?
-  endLine         Int
-  endColumn       Int?
-
-  // Correlation/detection evidence
-  // Do NOT store complete source code here.
-  evidence        Json?
-
-  // AI-generated explanation/remediation/learning content
-  aiFeedback      AIFeedback[]
-
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-
-  @@index([scanId])
-  @@index([vulnerabilityId])
-  @@index([sourceFileId])
-  @@index([severity])
-}
-
-// ============================================================
-// VULNERABILITY CATALOG
-// ============================================================
-//
-// Vulnerabilities are database records rather than enums.
-// This allows new vulnerability types to be added without
-// changing the database schema.
-//
-
-model Vulnerability {
-  id              String                @id @default(uuid())
-
-  name            String
-  slug            String                @unique
-  description     String?
-  severity        String                @default("MEDIUM")
-
-  // Detector results
-  detections      DetectionResult[]
-
-  // Final findings
-  findings        Finding[]
-
-  // CWE mappings
-  cweMappings     VulnerabilityCWE[]
-
-  // OWASP mappings
-  owaspMappings   VulnerabilityOWASP[]
-
-  createdAt       DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
-}
-
-// ============================================================
-// CWE CATALOG
-// ============================================================
-
-model CWE {
-  id               String               @id @default(uuid())
-
-  // Example: CWE-89
-  identifier       String               @unique
-
-  name             String
-  description      String?
-
-  // Vulnerability mappings
-  vulnerabilities  VulnerabilityCWE[]
-
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
-}
-
-// ============================================================
-// VULNERABILITY <-> CWE
-// ============================================================
-//
-// Many-to-many relationship.
-// One vulnerability can map to multiple CWEs.
-// One CWE can describe multiple vulnerabilities.
-//
-
-model VulnerabilityCWE {
-  vulnerabilityId  String
-  cweId            String
-
-  vulnerability    Vulnerability @relation(fields: [vulnerabilityId], references: [id], onDelete: Cascade)
-  cwe              CWE           @relation(fields: [cweId], references: [id], onDelete: Cascade)
-
-  @@id([vulnerabilityId, cweId])
-
-  @@index([cweId])
-}
-
-// ============================================================
-// OWASP CATEGORY CATALOG
-// ============================================================
-
-model OWASPCategory {
-  id               String                @id @default(uuid())
-
-  // Example: A03:2021
-  identifier       String                @unique
-
-  name             String
-  description      String?
-
-  // Vulnerability mappings
-  vulnerabilities  VulnerabilityOWASP[]
-
-  createdAt        DateTime              @default(now())
-  updatedAt        DateTime              @updatedAt
-}
-
-// ============================================================
-// VULNERABILITY <-> OWASP
-// ============================================================
-//
-// Many-to-many relationship.
-//
-
-model VulnerabilityOWASP {
-  vulnerabilityId  String
-  owaspCategoryId  String
-
-  vulnerability    Vulnerability @relation(fields: [vulnerabilityId], references: [id], onDelete: Cascade)
-  owaspCategory    OWASPCategory @relation(fields: [owaspCategoryId], references: [id], onDelete: Cascade)
-
-  @@id([vulnerabilityId, owaspCategoryId])
-
-  @@index([owaspCategoryId])
-}
-
-// ============================================================
-// AI FEEDBACK
-// ============================================================
-//
-// AI is enrichment, NOT detection.
-//
-// A finding remains valid even when AI is unavailable.
-// AI feedback can be regenerated with another model/prompt version.
-//
-
-model AIFeedback {
-  id                String    @id @default(uuid())
-
-  findingId         String
-  finding           Finding   @relation(fields: [findingId], references: [id], onDelete: Cascade)
-
-  // Model and prompt version for reproducibility
-  model             String
-  promptVersion     String
-
-  // AI-generated educational/security content
-  explanation       String?
-  impact            String?
-  remediation       String?
-  learningFeedback  String?
-
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-
-  @@index([findingId])
-}
-
-// ============================================================
-// REPORT
-// ============================================================
-//
-// Report metadata is stored in PostgreSQL.
-// Actual generated PDF/JSON files can be stored in MinIO/S3.
-//
-
-model Report {
-  id             String        @id @default(uuid())
-
-  scanId         String
-  scan           Scan          @relation(fields: [scanId], references: [id], onDelete: Cascade)
-
-  format         ReportFormat
-  status         ReportStatus  @default(QUEUED)
-
-  // MinIO/S3 object key
-  storageKey     String?
-
-  generatedAt    DateTime?
-
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-
-  @@index([scanId])
-  @@index([status])
 }

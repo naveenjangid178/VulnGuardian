@@ -144,6 +144,9 @@ def predict_vulnerabilities(code: str, language: str | None = None) -> dict[str,
     """
     client = get_ml_client()
 
+    print(f"[ML Detector] Calling ML service at {ML_SERVICE_URL}/predict")
+    print(f"[ML Detector] Code length: {len(code)}, Language: {language}")
+
     try:
         response = client.post(
             f"{ML_SERVICE_URL}/predict",
@@ -152,6 +155,8 @@ def predict_vulnerabilities(code: str, language: str | None = None) -> dict[str,
         response.raise_for_status()
         data = response.json()
 
+        print(f"[ML Detector] Raw ML response: {data}")
+
         # Convert ML service response to our format
         probabilities = {}
         for pred in data.get("predictions", []):
@@ -159,23 +164,29 @@ def predict_vulnerabilities(code: str, language: str | None = None) -> dict[str,
             confidence = pred.get("confidence", 0.0)
             detected = pred.get("detected", False)
 
+            print(f"[ML Detector] Prediction: type={vuln_type}, confidence={confidence}, detected={detected}")
+
             # Map ML service type to our slug
             slug = VULN_TYPE_MAP.get(vuln_type)
             if slug:
                 # Only include if detected or confidence > threshold
                 if detected or confidence >= 0.3:
                     probabilities[slug] = confidence
+                    print(f"[ML Detector] Added to probabilities: {slug} = {confidence}")
 
+        print(f"[ML Detector] Final probabilities: {probabilities}")
         return probabilities
 
     except httpx.TimeoutException:
         print(f"[ML Detector] Timeout calling ML service at {ML_SERVICE_URL}")
         return {}
     except httpx.HTTPStatusError as e:
-        print(f"[ML Detector] HTTP error from ML service: {e.response.status_code}")
+        print(f"[ML Detector] HTTP error from ML service: {e.response.status_code} - {e.response.text}")
         return {}
     except Exception as e:
         print(f"[ML Detector] Error calling ML service: {e}")
+        import traceback
+        traceback.print_exc()
         return {}
 
 
@@ -183,7 +194,7 @@ def detect_ml(
     source: str,
     file_path: str,
     language: str | None = None,
-    threshold: float = 0.5,
+    threshold: float = 0.3,
 ) -> list[DetectionResult]:
     """
     Detect vulnerabilities using the ML service (synchronous).
@@ -191,10 +202,12 @@ def detect_ml(
     Returns:
         List of DetectionResult objects for each detected vulnerability.
     """
+    print(f"[ML Detector] detect_ml called for {file_path}, language={language}, threshold={threshold}")
     probabilities = predict_vulnerabilities(source, language)
 
     detections = []
     for vuln_slug, confidence in probabilities.items():
+        print(f"[ML Detector] Checking {vuln_slug}: confidence={confidence} >= threshold={threshold} ? {confidence >= threshold}")
         if confidence >= threshold:
             detections.append(
                 DetectionResult(
@@ -226,5 +239,7 @@ def detect_ml(
                     owasp=VULN_OWASP.get(vuln_slug),
                 )
             )
+            print(f"[ML Detector] Created detection for {vuln_slug} with confidence {confidence}")
 
+    print(f"[ML Detector] Total ML detections for {file_path}: {len(detections)}")
     return detections

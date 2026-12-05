@@ -232,7 +232,7 @@ export function normalizeFinding(value: unknown, index: number): Finding {
   const vulnerabilitySlug = readText(item, ["vulnerabilitySlug", "vulnerability_slug"]);
   const vulnerabilityName = readText(item, ["vulnerabilityName", "vulnerability_name"]);
   const filePath = readText(item, ["filePath", "file_path"]);
-  const fileLanguage = readText(item, ["fileLanguage", "file_language"]);
+  // const fileLanguage = readText(item, ["fileLanguage", "file_language"]); // unused but kept for future use
   const startLineValue = readValue(item, ["startLine", "start_line"]);
   const endLineValue = readValue(item, ["endLine", "end_line"]);
   const detectorTypes = readValue(item, ["detectorTypes", "detector_types"]);
