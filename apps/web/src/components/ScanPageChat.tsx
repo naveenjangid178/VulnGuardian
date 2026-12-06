@@ -95,6 +95,8 @@ export default function ScanPageChat({ projectId, scanId, /* snapshotId */ }: Sc
           next.set('chatSessionId', newSession.id);
           return next;
         }, { replace: true });
+        // Notify sidebar to refresh
+        window.dispatchEvent(new CustomEvent('chat-session-updated'));
       }
 
       const response = await sendChatMessage({

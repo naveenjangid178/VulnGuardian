@@ -173,6 +173,8 @@ export default function Dashboard() {
           title: content.slice(0, 50),
         });
         setCurrentSessionId(newSession.id);
+        // Notify sidebar to refresh
+        window.dispatchEvent(new CustomEvent('chat-session-updated'));
       }
 
       const response = await sendChatMessage({

@@ -49,7 +49,7 @@ export class ChatbotController {
     @Request() req: any,
     @Body() chatRequest: ChatRequestDto,
   ): Promise<ChatResponseDto> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.generateResponse(userId, chatRequest);
   }
 
@@ -70,7 +70,7 @@ export class ChatbotController {
     @Query('projectId') projectId?: string,
     @Query('scanId') scanId?: string,
   ): Promise<VulnerabilityContextDto | null> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.getVulnerabilityContext(
       userId,
       projectId,
@@ -96,7 +96,7 @@ export class ChatbotController {
     @Request() req: any,
     @Body() dto: CreateChatSessionDto,
   ): Promise<ChatSessionDto> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.createChatSession(userId, dto);
   }
 
@@ -114,7 +114,7 @@ export class ChatbotController {
     @Request() req: any,
     @Query('projectId') projectId?: string,
   ): Promise<ChatHistoryResponseDto> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.getChatHistory(userId, projectId);
   }
 
@@ -134,7 +134,7 @@ export class ChatbotController {
     @Request() req: any,
     @Param('sessionId') sessionId: string,
   ): Promise<ChatSessionDetailDto | null> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.getChatSession(userId, sessionId);
   }
 
@@ -152,7 +152,7 @@ export class ChatbotController {
     @Param('sessionId') sessionId: string,
     @Body() message: any,
   ): Promise<void> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.addMessageToSession(userId, sessionId, message);
   }
 
@@ -170,7 +170,7 @@ export class ChatbotController {
     @Param('sessionId') sessionId: string,
     @Body() dto: { title: string },
   ): Promise<void> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.updateSessionTitle(userId, sessionId, dto.title);
   }
 
@@ -187,7 +187,7 @@ export class ChatbotController {
     @Request() req: any,
     @Param('sessionId') sessionId: string,
   ): Promise<void> {
-    const userId = req.user.sub;
+    const userId = req.user.id;
     return this.chatbotService.deleteChatSession(userId, sessionId);
   }
 }

@@ -409,6 +409,65 @@ Guidelines:
   }
 
   /**
+   * Check if the query is related to security/vulnerability topics
+   * Returns true if the query appears to be about the scan context
+   */
+  private isSecurityRelatedQuery(query: string, context: VulnerabilityContextDto): boolean {
+    const lowerQuery = query.toLowerCase();
+
+    // Security-related keywords that indicate the user is asking about vulnerabilities
+    const securityKeywords = [
+      'vulnerab', 'security', 'scan', 'finding', 'finding',
+      'sql inject', 'xss', 'cross-site', 'path travers', 'command inject',
+      'hardcod', 'credential', 'auth', 'cwe', 'owasp', 'remediat',
+      'fix', 'patch', 'mitigat', 'secure', 'exploit', 'attack',
+      'severity', 'critical', 'high', 'medium', 'low', 'confidence',
+      'detector', 'detect', 'analyz', 'report', 'summary', 'overview',
+      'file', 'line', 'code', 'source', 'repository', 'project',
+      'patch', 'sanitiz', 'validat', 'escap', 'parameteriz', 'prepar',
+      'injection', 'traversal', 'bypass', 'escalat', 'privileg'
+    ];
+
+    // Check for security-related keywords
+    for (const keyword of securityKeywords) {
+      if (lowerQuery.includes(keyword)) {
+        return true;
+      }
+    }
+
+    // Check for specific vulnerability types from the context
+    for (const finding of context.findings) {
+      if (
+        lowerQuery.includes(finding.vulnerabilitySlug.toLowerCase()) ||
+        lowerQuery.includes(finding.vulnerabilityName.toLowerCase()) ||
+        lowerQuery.includes(finding.filePath.toLowerCase())
+      ) {
+        return true;
+      }
+    }
+
+    // Check for finding ID pattern (e.g., "finding-abc123")
+    if (/finding[-\s]?[a-f0-9-]{8,}/i.test(query)) {
+      return true;
+    }
+
+    // Check for file references (e.g., "auth.ts", "main.py")
+    if (/\w+\.\w+/.test(query)) {
+      const fileMatch = query.match(/(\w+\.\w+)/);
+      if (fileMatch) {
+        const fileFindings = context.findings.filter((f: any) =>
+          f.filePath.toLowerCase().includes(fileMatch[1].toLowerCase()),
+        );
+        if (fileFindings.length > 0) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
+  /**
    * Process user query and generate contextual response
    */
   private async processUserQuery(
@@ -416,6 +475,31 @@ Guidelines:
     context: VulnerabilityContextDto,
   ): Promise<ChatResponseDto> {
     const lowerQuery = query.toLowerCase();
+
+    // Check if query is related to security/vulnerabilities
+    // If not, politely redirect to scan-related topics
+    if (!this.isSecurityRelatedQuery(query, context)) {
+      return {
+        message:
+          "I'm here to help you with your vulnerability scan results. I can assist with:\n\n" +
+          "- **Scan summaries** and vulnerability overviews\n" +
+          "- **Finding details** (by file, type, or severity)\n" +
+          "- **Remediation guidance** with code examples\n" +
+          "- **CWE/OWASP mappings** and security standards\n" +
+          "- **Priority recommendations** for fixing issues\n\n" +
+          "Could you ask me something related to your security scan? For example:\n" +
+          '- "Show me the scan summary"\n' +
+          '- "What are the critical vulnerabilities?"\n' +
+          '- "How do I fix the SQL injection findings?"\n' +
+          '- "Explain the findings in auth.ts"',
+        suggestedActions: [
+          'Show scan summary',
+          'List critical vulnerabilities',
+          'Get remediation guide',
+          'Show CWE mappings',
+        ],
+      };
+    }
 
     // Check for specific finding references
     const findingIdMatch = query.match(

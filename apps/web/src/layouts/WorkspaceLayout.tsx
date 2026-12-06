@@ -122,6 +122,11 @@ export default function WorkspaceLayout() {
     null,
   );
 
+  // Derive active project ID from URL - must be before useEffect that uses it
+  const activeProjectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
+  const isSourceRoute = /^\/projects\/[^/]+\/source/.test(location.pathname);
+  const isDashboard = location.pathname === '/dashboard';
+
   // Chat history sidebar state
   const [chatHistoryOpen, setChatHistoryOpen] = useState(false);
   const [currentChatSessionId, setCurrentChatSessionId] = useState<string | undefined>(undefined);
@@ -131,25 +136,33 @@ export default function WorkspaceLayout() {
   const [sidebarChatLoading, setSidebarChatLoading] = useState(true);
 
   // Load chat history for sidebar
-  useEffect(() => {
-    const loadSidebarChatHistory = async () => {
-      const token = localStorage.getItem("accessToken");
-      if (!token) return;
-      try {
-        const data = await getChatHistory();
-        setSidebarChatSessions(data.sessions);
-      } catch (err) {
-        console.error('Failed to load chat history for sidebar:', err);
-      } finally {
-        setSidebarChatLoading(false);
-      }
-    };
-    loadSidebarChatHistory();
-  }, []);
+  const loadSidebarChatHistory = useCallback(async () => {
+    const token = localStorage.getItem("accessToken");
+    if (!token) return;
+    try {
+      // Filter by active project if on a project page
+      const data = await getChatHistory(activeProjectId);
+      setSidebarChatSessions(data.sessions);
+    } catch (err) {
+      console.error('Failed to load chat history for sidebar:', err);
+    } finally {
+      setSidebarChatLoading(false);
+    }
+  }, [activeProjectId]);
 
-  const activeProjectId = location.pathname.match(/^\/projects\/([^/]+)/)?.[1];
-  const isSourceRoute = /^\/projects\/[^/]+\/source/.test(location.pathname);
-  const isDashboard = location.pathname === '/dashboard';
+  useEffect(() => {
+    loadSidebarChatHistory();
+  }, [loadSidebarChatHistory]);
+
+  // Listen for chat session updates to refresh sidebar instantly
+  useEffect(() => {
+    const handleChatSessionUpdate = () => {
+      loadSidebarChatHistory();
+    };
+
+    window.addEventListener('chat-session-updated', handleChatSessionUpdate);
+    return () => window.removeEventListener('chat-session-updated', handleChatSessionUpdate);
+  }, [loadSidebarChatHistory]);
 
   const findingsCount = useMemo(() => {
     if (!scanResult) return null;
